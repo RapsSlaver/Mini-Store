@@ -1,45 +1,24 @@
+from contextvars import Token
+from unicodedata import name
+
 from fastapi import FastAPI, Depends, HTTPException
-import models
-from database import engine, SessionLocal
+import models.models as models, schemas.schemas as schemas
+from database.database import engine, SessionLocal, get_db
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr
 from datetime import datetime
 from typing import Annotated
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from passlib.context import CryptContext
+#from pwdlib import PasswordHash
 
 app = FastAPI()
 models.Base.metadata.create_all(bind= engine)
 
 
-class Product(BaseModel):
-    produvt_id : int
-    product_name : str 
-    product_description : str
-    product_price : float
-
-class User(BaseModel):
-    username : str
-    name: str 
-    email: str
-    is_admin: bool
-    phone_number : int
-
-class Category(BaseModel):
-    category_id :int
-    category_description: str
-
-class Order(BaseModel):
-    order_id: int
-    order_name: str
-    order_date: datetime
-    order_desciption: str
-
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+# SECRET_KEY = "thequickbrownfoxjupedoverthelazydog"
+# ALGORITHM ="HS256"
+# ACCESS_TOKEN_EXPIRES = 30
 
 db_dependancy = Annotated[dict, Depends(get_db())]
 
@@ -51,13 +30,13 @@ async def home_page(message : str):
 #viewing the product 
 @app.get("/peoducts")
 async def view_products(db : Session = Depends(get_db)):
-    products = db.query(models.Product).all()
+    products = db.query(schemas.Product).all()
     return products
 
 #adding products
 @app.post("/add_products")
-async def add_products(product: Product, db : Session = Depends(get_db)):
-    new_product = models.Product(
+async def add_products(product: schemas.Product, db : Session = Depends(get_db)):
+    new_product = schemas.Product(
         product_name = product.product_name,
         product_description = product.product_description,
         product_price = product.product_price
@@ -69,8 +48,8 @@ async def add_products(product: Product, db : Session = Depends(get_db)):
 
 #update product
 @app.put("/update_product/{product_id}")
-async def update_product(product_id : int , updated_product: Product, db : Session = Depends(get_db)):
-    product = db.query(models.Product).filter(models.Product.product_id == product_id).first()
+async def update_product(product_id : int , updated_product: schemas.Product, db : Session = Depends(get_db)):
+    product = db.query(schemas.Product).filter(schemas.Product.product_id == product_id).first()
     if not product:
         return {"error": "Product not found"}
     product.product_name = updated_product.product_name
@@ -83,7 +62,7 @@ async def update_product(product_id : int , updated_product: Product, db : Sessi
 # delete product 
 @app.delete("/delete_product/{product_id}")
 async def delete_product(product_id: int, db : Session = Depends(get_db)):
-    product = db.query(models.Product).filter(models.Product.product_id == product_id).first()
+    product = db.query(schemas.Product).filter(schemas.Product.product_id == product_id).first()
     if not product:
         raise HTTPException(status_code = 404, detail = "Product not found")
     db.delete(product)
@@ -91,27 +70,35 @@ async def delete_product(product_id: int, db : Session = Depends(get_db)):
     db.commit()
     return {"message": "Product deleted successfully"}
 
+#register user
+@app.post("/register")
+async def register_user(user : schemas.User , db :Session = Depends(get_db)):
+    if db.query(schemas.User).filter(schemas.User.username == user.username).first():
+        raise HTTPException(status_code=400, detail = "Username already exists")
+    
+
 #view users
 @app.get("/users")
 async def view_users(db: Session = Depends(get_db)):
-    users = db.query(models.User).all()
+    users = db.query(schemas.User).all()
     return users
 
 
 #create user 
 @app.post("/create_user")
-async def create_user(user: User, db : Session = Depends(get_db)):
-    if db.query(models.User).filter(models.User.username == user.username).first():
+async def create_user(user: schemas.User, db : Session = Depends(get_db)):
+    if db.query(schemas.User).filter(schemas.User.username == user.username).first():
         raise HTTPException(status_code=400, detail = "Username already exists")
     else:
-        if db.query(models.User).filter(models.User.email == user.email).first():
+        if db.query(schemas.User).filter(schemas.User.email == user.email).first():
             raise HTTPException(status_code=400, detail = "Email already exists")
-    new_user = models.User(
+    new_user = schemas.User(
         username = user.username,
         name = user.name,
         email = user.email,
         is_admin = user.is_admin,
-        phone_number = user.phone_number
+        phone_number = user.phone_number,
+        hashed_password = user.hashed_password
     )
     db.add(new_user)
     db.commit()
